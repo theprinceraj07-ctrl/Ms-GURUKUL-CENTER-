@@ -1,0 +1,693 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>M. S. Gurukul Centre</title>
+<style>
+/* Layout concept: sticky indigo header (title + live totals) over a searchable
+   student roster grid; tapping a card swaps in a full profile panel (photo,
+   details, 12-month fee tracker) via hash routing. Register/passbook feel.
+   All data is stored on this phone only (IndexedDB) -- fully offline. */
+:root{
+  --bg:#F7F6F2; --surface:#FFFFFF; --surface-2:#EDEAE2; --ink:#201F1C; --muted:#6E6A61;
+  --border:#E2DED3; --accent:#4338CA; --accent-ink:#FFFFFF; --accent-soft:#E7E4FB;
+  --good:#15803D; --good-bg:#DCFCE7; --bad:#B91C1C; --bad-bg:#FEE2E2;
+  --warn:#92400E; --warn-bg:#FEF3C7;
+  --font-display:'Roboto','Segoe UI',sans-serif; --font-body:'Roboto','Segoe UI',sans-serif;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    color-scheme:dark;
+    --bg:#15161B; --surface:#1D1E25; --surface-2:#262733; --ink:#ECEBF0; --muted:#9A98A6;
+    --border:#34353F; --accent:#8B85F5; --accent-ink:#15161B; --accent-soft:#2A2750;
+    --good:#4ADE80; --good-bg:#153226; --bad:#F87171; --bad-bg:#3A1A1A;
+    --warn:#FBBF4F; --warn-bg:#3A2C10;
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#15161B; --surface:#1D1E25; --surface-2:#262733; --ink:#ECEBF0; --muted:#9A98A6;
+  --border:#34353F; --accent:#8B85F5; --accent-ink:#15161B; --accent-soft:#2A2750;
+  --good:#4ADE80; --good-bg:#153226; --bad:#F87171; --bad-bg:#3A1A1A;
+  --warn:#FBBF4F; --warn-bg:#3A2C10;
+}
+*{box-sizing:border-box;}
+html,body{height:100%;}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-body);}
+h1,h2,h3{font-family:var(--font-display);margin:0;}
+button{font-family:inherit;}
+.num{font-variant-numeric:tabular-nums;}
+a{color:var(--accent);}
+[hidden]{display:none!important;}
+
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:20;background:var(--accent);}
+
+.topbar{position:sticky;top:env(safe-area-inset-top,0px);z-index:19;background:var(--accent);color:var(--accent-ink);box-shadow:0 1px 0 rgba(0,0,0,.08);}
+.topbar-inner{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;max-width:980px;margin:0 auto;}
+.brand{display:flex;flex-direction:column;line-height:1.15;min-width:0;}
+.brand strong{font-size:1.15rem;letter-spacing:.2px;}
+.brand span{font-size:.78rem;opacity:.85;}
+.addBtn{background:var(--accent-ink);color:var(--accent);border:none;border-radius:10px;padding:9px 16px;font-weight:600;font-size:.92rem;cursor:pointer;white-space:nowrap;}
+.addBtn:hover{filter:brightness(.95);}
+
+.app{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:20px;max-width:980px;margin:0 auto;}
+
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:18px;}
+.stat{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:12px 14px;min-width:0;}
+.stat .label{font-size:.74rem;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;font-weight:600;}
+.stat .value{font-family:var(--font-display);font-size:1.4rem;font-weight:700;margin-top:2px;}
+.stat.good .value{color:var(--good);}
+.stat.bad .value{color:var(--bad);}
+
+.toolbar{display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap;}
+.toolbar input[type=search]{flex:1 1 200px;min-width:0;padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--ink);font-size:.92rem;}
+.toolbar select{padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--ink);font-size:.92rem;}
+.toolbar input::placeholder{color:var(--muted);}
+
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px;}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:14px;cursor:pointer;display:flex;gap:12px;align-items:flex-start;text-align:left;min-width:0;}
+.card:hover{border-color:var(--accent);}
+.card:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+.avatar{width:48px;height:48px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-family:var(--font-display);font-size:1rem;overflow:hidden;}
+.avatar img{width:100%;height:100%;object-fit:cover;}
+.card-body{min-width:0;flex:1;}
+.card-body .name{font-weight:700;font-size:1rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.card-body .meta{font-size:.82rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px;}
+.pill{display:inline-block;margin-top:8px;padding:3px 9px;border-radius:999px;font-size:.74rem;font-weight:600;}
+.pill.good{background:var(--good-bg);color:var(--good);}
+.pill.bad{background:var(--bad-bg);color:var(--bad);}
+.pill.neutral{background:var(--surface-2);color:var(--muted);}
+
+.empty{text-align:center;padding:48px 16px;color:var(--muted);}
+.empty h2{font-size:1.1rem;color:var(--ink);margin-bottom:6px;}
+.empty button{margin-top:14px;}
+
+.backlink{display:inline-flex;align-items:center;gap:6px;background:none;border:none;color:var(--accent);font-weight:600;font-size:.92rem;cursor:pointer;padding:6px 0;margin-bottom:12px;}
+
+.profile{background:var(--surface);border:1px solid var(--border);border-radius:18px;padding:20px;}
+.profile-head{display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-bottom:18px;}
+.avatar-lg{width:84px;height:84px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-family:var(--font-display);font-size:1.7rem;position:relative;overflow:hidden;cursor:pointer;}
+.avatar-lg img{width:100%;height:100%;object-fit:cover;}
+.avatar-lg .editTag{position:absolute;bottom:0;left:0;right:0;background:rgba(0,0,0,.55);color:#fff;font-size:.62rem;text-align:center;padding:3px 0;font-weight:600;}
+.profile-head h2{font-size:1.3rem;}
+.photoStatus{font-size:.78rem;color:var(--muted);margin-top:4px;}
+.saveStatus{font-size:.78rem;color:var(--good);font-weight:600;margin-left:8px;}
+
+.field-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-bottom:18px;}
+.field{display:flex;flex-direction:column;gap:4px;min-width:0;}
+.field label{font-size:.76rem;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.04em;}
+.field input,.field textarea{padding:9px 11px;border-radius:9px;border:1px solid var(--border);background:var(--bg);color:var(--ink);font-size:.92rem;font-family:inherit;}
+.field textarea{resize:vertical;min-height:60px;}
+
+.sectionTitle{font-family:var(--font-display);font-size:1rem;font-weight:700;margin:22px 0 10px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+
+.feeGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin-bottom:14px;}
+.feeCell{display:flex;flex-direction:column;gap:3px;}
+.feeCell .mLabel{font-size:.74rem;color:var(--muted);font-weight:600;}
+.feeCell select{padding:7px 8px;border-radius:8px;border:1px solid var(--border);font-size:.82rem;font-weight:600;font-family:inherit;}
+.feeCell select.v-paid,.feeCell select.v-paid_half{background:var(--good-bg);color:var(--good);border-color:var(--good);}
+.feeCell select.v-due,.feeCell select.v-due_half{background:var(--bad-bg);color:var(--bad);border-color:var(--bad);}
+.feeCell select.v-leave{background:var(--warn-bg);color:var(--warn);border-color:var(--warn);}
+.feeCell select.v-{background:var(--bg);color:var(--muted);}
+
+.totalsRow{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:6px;}
+.totalChip{flex:1 1 160px;border-radius:12px;padding:10px 14px;}
+.totalChip .t-label{font-size:.76rem;font-weight:600;text-transform:uppercase;letter-spacing:.04em;}
+.totalChip .t-val{font-family:var(--font-display);font-size:1.25rem;font-weight:700;}
+.totalChip.paid{background:var(--good-bg);color:var(--good);}
+.totalChip.unpaid{background:var(--bad-bg);color:var(--bad);}
+
+.dangerZone{margin-top:26px;padding-top:16px;border-top:1px solid var(--border);}
+.dangerBtn{background:none;border:1px solid var(--bad);color:var(--bad);border-radius:9px;padding:8px 14px;font-size:.86rem;font-weight:600;cursor:pointer;}
+.confirmBox{margin-top:10px;background:var(--bad-bg);border-radius:10px;padding:12px;}
+.confirmBox p{margin:0 0 10px;color:var(--bad);font-size:.88rem;font-weight:600;}
+.confirmBox .row{display:flex;gap:8px;}
+.btnGhost{background:none;border:1px solid var(--border);color:var(--ink);border-radius:8px;padding:7px 14px;font-size:.84rem;cursor:pointer;}
+.btnDanger{background:var(--bad);border:none;color:#fff;border-radius:8px;padding:7px 14px;font-size:.84rem;cursor:pointer;font-weight:600;}
+
+.modal-backdrop{position:fixed;inset:0;background:rgba(10,10,10,.5);display:flex;align-items:flex-end;justify-content:center;z-index:30;padding:0;}
+@media (min-width:620px){.modal-backdrop{align-items:center;padding:16px;}}
+.modal{background:var(--surface);border-radius:18px 18px 0 0;padding:20px;width:100%;max-width:520px;max-height:88vh;overflow-y:auto;padding-left:max(20px,env(safe-area-inset-left,0px));padding-right:max(20px,env(safe-area-inset-right,0px));padding-bottom:max(20px,env(safe-area-inset-bottom,0px));}
+@media (min-width:620px){.modal{border-radius:18px;}}
+.modal h2{margin-bottom:14px;}
+.modal .row2{display:flex;gap:8px;justify-content:flex-end;margin-top:16px;}
+.btnPrimary{background:var(--accent);color:var(--accent-ink);border:none;border-radius:9px;padding:9px 18px;font-weight:600;font-size:.9rem;cursor:pointer;}
+.btnPrimary:disabled{opacity:.5;cursor:default;}
+.formErr{color:var(--bad);font-size:.82rem;margin-top:4px;min-height:1em;}
+
+.toast{position:fixed;bottom:max(18px,env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:9px 18px;border-radius:999px;font-size:.86rem;font-weight:600;z-index:40;}
+
+.skeleton{color:var(--muted);text-align:center;padding:40px 16px;font-size:.92rem;}
+input[type=file]{display:none;}
+
+@media (max-width:420px){
+  .profile-head{flex-direction:column;align-items:flex-start;}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <strong>M. S. Gurukul Centre</strong>
+      <span>Student Records · 2027</span>
+    </div>
+    <button class="addBtn" id="openAddBtn" type="button">+ Add Student</button>
+  </div>
+</header>
+
+<main class="app">
+  <section id="listView">
+    <div class="stats">
+      <div class="stat"><div class="label">Students</div><div class="value num" id="statCount">0</div></div>
+      <div class="stat good"><div class="label">Collected</div><div class="value num" id="statPaid">₹0</div></div>
+      <div class="stat bad"><div class="label">Due</div><div class="value num" id="statDue">₹0</div></div>
+    </div>
+    <div class="toolbar">
+      <input type="search" id="searchInput" placeholder="Search by name or mobile number">
+      <select id="classFilter"><option value="">All classes</option></select>
+    </div>
+    <div id="rosterArea"><div class="skeleton">Loading your students…</div></div>
+  </section>
+
+  <section id="profileView" hidden>
+    <button class="backlink" id="backBtn" type="button">&larr; Back to students</button>
+    <div class="profile" id="profileBody"></div>
+  </section>
+</main>
+
+<div class="modal-backdrop" id="addModal" hidden>
+  <div class="modal">
+    <h2>Add Student</h2>
+    <form id="addForm">
+      <div class="field-grid">
+        <div class="field"><label for="f-name">Name *</label><input id="f-name" name="name" required autocomplete="off"></div>
+        <div class="field"><label for="f-mobile">Mobile No.</label><input id="f-mobile" name="mobile" type="tel" autocomplete="off"></div>
+        <div class="field"><label for="f-class">Class</label><input id="f-class" name="className" autocomplete="off" placeholder="e.g. Class 10"></div>
+        <div class="field"><label for="f-joining">Joining Date</label><input id="f-joining" name="joining" type="date"></div>
+        <div class="field"><label for="f-father">Father's Name</label><input id="f-father" name="father" autocomplete="off"></div>
+        <div class="field"><label for="f-mother">Mother's Name</label><input id="f-mother" name="mother" autocomplete="off"></div>
+      </div>
+      <div class="field"><label for="f-notes">Other Information</label><textarea id="f-notes" name="notes" rows="2"></textarea></div>
+      <div class="formErr" id="addErr"></div>
+      <div class="row2">
+        <button type="button" class="btnGhost" id="cancelAddBtn">Cancel</button>
+        <button type="submit" class="btnPrimary" id="submitAddBtn">Add Student</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script>
+(function(){
+"use strict";
+
+var MONTHS=[["jan","Jan"],["feb","Feb"],["mar","Mar"],["apr","Apr"],["may","May"],["jun","Jun"],
+            ["jul","Jul"],["aug","Aug"],["sep","Sep"],["oct","Oct"],["nov","Nov"],["dec","Dec"]];
+var FULL_FEE=200, HALF_FEE=100;
+var FEE_STATES=[["","—"],["paid","Paid ₹200"],["paid_half","Half ₹100"],
+                ["due","Due ₹200"],["due_half","Half Due ₹100"],["leave","Leave"]];
+var AVATAR_COLORS=["#4338CA","#0E7490","#BE185D","#7C3AED","#B45309","#0369A1","#15803D"];
+
+var students=[];
+var loading=true;
+var currentPhotoUploadId=0;
+
+/* ---------- small helpers ---------- */
+function esc(s){
+  return String(s==null?"":s).replace(/[&<>"']/g,function(c){
+    return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+  });
+}
+function fmtCurrency(n){
+  try{ return new Intl.NumberFormat("en-IN",{style:"currency",currency:"INR",maximumFractionDigits:0}).format(n||0); }
+  catch(e){ return "₹"+(n||0); }
+}
+function initials(name){
+  var parts=String(name||"?").trim().split(/\s+/).filter(Boolean);
+  if(!parts.length) return "?";
+  if(parts.length===1) return parts[0].slice(0,2).toUpperCase();
+  return (parts[0][0]+parts[1][0]).toUpperCase();
+}
+function colorFor(name){
+  var s=String(name||""), h=0;
+  for(var i=0;i<s.length;i++){ h=(h*31+s.charCodeAt(i))>>>0; }
+  return AVATAR_COLORS[h%AVATAR_COLORS.length];
+}
+function debounce(fn,ms){
+  var t;
+  return function(){
+    var args=arguments, ctx=this;
+    clearTimeout(t);
+    t=setTimeout(function(){ fn.apply(ctx,args); },ms);
+  };
+}
+function computeTotals(fees){
+  var paid=0, unpaid=0;
+  fees=fees||{};
+  MONTHS.forEach(function(m){
+    var v=fees[m[0]];
+    if(v==="paid") paid+=FULL_FEE;
+    else if(v==="paid_half") paid+=HALF_FEE;
+    else if(v==="due") unpaid+=FULL_FEE;
+    else if(v==="due_half") unpaid+=HALF_FEE;
+  });
+  return {paid:paid,unpaid:unpaid};
+}
+function showToast(msg){
+  var t=document.getElementById("toast");
+  t.textContent=msg;
+  t.hidden=false;
+  clearTimeout(t._hideTimer);
+  t._hideTimer=setTimeout(function(){ t.hidden=true; },1800);
+}
+function friendlyError(){
+  return "Couldn't save. Please try again.";
+}
+
+/* ---------- local, on-phone storage (IndexedDB) ----------
+   Nothing here ever leaves the phone: there is no server, no account,
+   no internet connection involved. One small local database holds every
+   student record, including their photo. */
+var DB_NAME="gurukulFeeTracker", DB_VERSION=1, STORE="students";
+var dbPromise=null;
+function openDb(){
+  if(dbPromise) return dbPromise;
+  dbPromise=new Promise(function(resolve,reject){
+    if(!window.indexedDB){ reject(new Error("no_indexeddb")); return; }
+    var req=indexedDB.open(DB_NAME,DB_VERSION);
+    req.onupgradeneeded=function(){
+      var db=req.result;
+      if(!db.objectStoreNames.contains(STORE)){ db.createObjectStore(STORE,{keyPath:"id"}); }
+    };
+    req.onsuccess=function(){ resolve(req.result); };
+    req.onerror=function(){ reject(req.error); };
+  });
+  return dbPromise;
+}
+function idbGetAll(){
+  return openDb().then(function(db){
+    return new Promise(function(resolve,reject){
+      var tx=db.transaction(STORE,"readonly");
+      var req=tx.objectStore(STORE).getAll();
+      req.onsuccess=function(){ resolve(req.result||[]); };
+      req.onerror=function(){ reject(req.error); };
+    });
+  });
+}
+function idbGet(id){
+  return openDb().then(function(db){
+    return new Promise(function(resolve,reject){
+      var tx=db.transaction(STORE,"readonly");
+      var req=tx.objectStore(STORE).get(id);
+      req.onsuccess=function(){ resolve(req.result||null); };
+      req.onerror=function(){ reject(req.error); };
+    });
+  });
+}
+function idbPut(record){
+  return openDb().then(function(db){
+    return new Promise(function(resolve,reject){
+      var tx=db.transaction(STORE,"readwrite");
+      tx.objectStore(STORE).put(record);
+      tx.oncomplete=function(){ resolve(record); };
+      tx.onerror=function(){ reject(tx.error); };
+    });
+  });
+}
+function idbDelete(id){
+  return openDb().then(function(db){
+    return new Promise(function(resolve,reject){
+      var tx=db.transaction(STORE,"readwrite");
+      tx.objectStore(STORE).delete(id);
+      tx.oncomplete=function(){ resolve(); };
+      tx.onerror=function(){ reject(tx.error); };
+    });
+  });
+}
+function genId(){
+  return "s_"+Date.now().toString(36)+"_"+Math.random().toString(36).slice(2,8);
+}
+var studentsApi={
+  loadAll: idbGetAll,
+  add: function(data){
+    var rec=Object.assign({id:genId()}, data);
+    return idbPut(rec).then(function(){ return {id:rec.id}; });
+  },
+  update: function(id, patch){
+    return idbGet(id).then(function(existing){
+      if(!existing) throw new Error("not_found");
+      var merged=Object.assign({}, existing);
+      Object.keys(patch).forEach(function(k){
+        if(k==="fees"){ merged.fees=Object.assign({}, existing.fees||{}, patch.fees||{}); }
+        else{ merged[k]=patch[k]; }
+      });
+      return idbPut(merged);
+    });
+  },
+  remove: idbDelete
+};
+
+/* ---------- photo: pick, shrink, store as a data URL right on the record ---------- */
+function resizeImageFile(file, maxDim, quality){
+  return new Promise(function(resolve, reject){
+    var reader=new FileReader();
+    reader.onerror=function(){ reject(new Error("read_failed")); };
+    reader.onload=function(){
+      var img=new Image();
+      img.onerror=function(){ reject(new Error("decode_failed")); };
+      img.onload=function(){
+        var w=img.naturalWidth||1, h=img.naturalHeight||1;
+        var scale=Math.min(1, maxDim/Math.max(w,h));
+        var cw=Math.max(1,Math.round(w*scale)), ch=Math.max(1,Math.round(h*scale));
+        var canvas=document.createElement("canvas");
+        canvas.width=cw; canvas.height=ch;
+        var ctx=canvas.getContext("2d");
+        ctx.drawImage(img,0,0,cw,ch);
+        try{ resolve(canvas.toDataURL("image/jpeg", quality)); }
+        catch(e){ reject(e); }
+      };
+      img.src=reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+/* ---------- init / refresh ---------- */
+function refreshStudents(){
+  return studentsApi.loadAll().then(function(list){
+    list.sort(function(a,b){ return String(a.name||"").localeCompare(String(b.name||"")); });
+    students=list;
+    render();
+  });
+}
+function init(){
+  refreshStudents().then(function(){
+    loading=false;
+    route();
+  }).catch(function(e){
+    loading=false;
+    document.getElementById("rosterArea").innerHTML=
+      '<div class="empty"><h2>Couldn’t load students</h2><p>Please close and reopen the app.</p></div>';
+  });
+}
+
+/* ---------- routing ---------- */
+function route(){
+  var hash=location.hash.slice(1);
+  if(hash.indexOf("st-")===0){ openProfile(hash.slice(3)); }
+  else{ showList(); }
+}
+window.addEventListener("hashchange", route);
+
+function showList(){
+  document.getElementById("profileView").hidden=true;
+  document.getElementById("listView").hidden=false;
+  render();
+}
+function openProfile(id){
+  var s=students.find(function(x){ return x.id===id; });
+  document.getElementById("listView").hidden=true;
+  document.getElementById("profileView").hidden=false;
+  if(!s){
+    document.getElementById("profileBody").innerHTML=
+      loading ? '<div class="skeleton">Loading…</div>'
+              : '<div class="empty"><h2>Student not found</h2><p>They may have been removed.</p></div>';
+    return;
+  }
+  renderProfile(s);
+}
+
+/* ---------- render: list ---------- */
+function render(){
+  if(document.getElementById("profileView").hidden===false){
+    var hash=location.hash.slice(1);
+    if(hash.indexOf("st-")===0) openProfile(hash.slice(3));
+    return;
+  }
+  renderStats();
+  renderClassFilter();
+  renderRoster();
+}
+function renderStats(){
+  var count=students.length, paid=0, due=0;
+  students.forEach(function(s){ var t=computeTotals(s.fees); paid+=t.paid; due+=t.unpaid; });
+  document.getElementById("statCount").textContent=count;
+  document.getElementById("statPaid").textContent=fmtCurrency(paid);
+  document.getElementById("statDue").textContent=fmtCurrency(due);
+}
+function renderClassFilter(){
+  var sel=document.getElementById("classFilter");
+  var current=sel.value;
+  var classes=Array.from(new Set(students.map(function(s){return (s.className||"").trim();}).filter(Boolean))).sort();
+  sel.innerHTML='<option value="">All classes</option>'+classes.map(function(c){
+    return '<option value="'+esc(c)+'">'+esc(c)+'</option>';
+  }).join("");
+  if(classes.indexOf(current)!==-1) sel.value=current;
+}
+function renderRoster(){
+  var area=document.getElementById("rosterArea");
+  if(loading){ area.innerHTML='<div class="skeleton">Loading your students…</div>'; return; }
+  if(students.length===0){
+    area.innerHTML='<div class="empty"><h2>No students yet</h2><p>Add your first student to start tracking fees.</p>'+
+      '<button class="btnPrimary" id="emptyAddBtn" type="button">+ Add Student</button></div>';
+    var b=document.getElementById("emptyAddBtn");
+    if(b) b.addEventListener("click", openAddModal);
+    return;
+  }
+  var q=(document.getElementById("searchInput").value||"").trim().toLowerCase();
+  var cls=document.getElementById("classFilter").value;
+  var list=students.filter(function(s){
+    var matchesQ = !q || (s.name||"").toLowerCase().indexOf(q)!==-1 || (s.mobile||"").toLowerCase().indexOf(q)!==-1;
+    var matchesC = !cls || (s.className||"")===cls;
+    return matchesQ && matchesC;
+  });
+  if(list.length===0){
+    area.innerHTML='<div class="empty"><h2>No matches</h2><p>Try a different search or class.</p></div>';
+    return;
+  }
+  area.innerHTML='<div class="grid">'+list.map(cardHtml).join("")+'</div>';
+  area.querySelectorAll(".card").forEach(function(el){
+    el.addEventListener("click", function(){ location.hash="st-"+el.dataset.id; });
+  });
+}
+function avatarHtml(s){
+  if(s.photoDataUrl){
+    return '<img src="'+esc(s.photoDataUrl)+'" alt="">';
+  }
+  return esc(initials(s.name));
+}
+function cardHtml(s){
+  var t=computeTotals(s.fees);
+  var pill = t.unpaid>0
+    ? '<span class="pill bad">'+fmtCurrency(t.unpaid)+' due</span>'
+    : (t.paid>0 ? '<span class="pill good">Paid up</span>' : '<span class="pill neutral">No fee data</span>');
+  return '<button type="button" class="card" data-id="'+esc(s.id)+'">'+
+    '<div class="avatar" style="background:'+colorFor(s.name)+'">'+avatarHtml(s)+'</div>'+
+    '<div class="card-body">'+
+      '<div class="name">'+esc(s.name||"Unnamed")+'</div>'+
+      '<div class="meta">'+esc(s.className||"No class set")+(s.mobile?' · '+esc(s.mobile):'')+'</div>'+
+      pill+
+    '</div></button>';
+}
+
+/* ---------- render: profile ---------- */
+function renderProfile(s){
+  var t=computeTotals(s.fees);
+  var html='';
+  html+='<div class="profile-head">';
+  html+='  <div class="avatar-lg" id="avatarBtn" style="background:'+colorFor(s.name)+'">'+avatarHtml(s)+
+          '<span class="editTag">Change</span></div>';
+  html+='  <div><h2 id="profName">'+esc(s.name||"Unnamed")+'</h2>'+
+          '<div class="photoStatus" id="photoStatus"></div></div>';
+  html+='</div>';
+
+  html+='<div class="field-grid">';
+  html+=field("name","Name",s.name,"text");
+  html+=field("mobile","Mobile No.",s.mobile,"tel");
+  html+=field("className","Class",s.className,"text");
+  html+=field("joining","Joining Date",s.joining,"date");
+  html+=field("father","Father's Name",s.father,"text");
+  html+=field("mother","Mother's Name",s.mother,"text");
+  html+='</div>';
+  html+='<div class="field"><label for="p-notes">Other Information</label><textarea id="p-notes" data-field="notes" rows="2">'+esc(s.notes||"")+'</textarea></div>';
+
+  html+='<div class="sectionTitle">Fee Tracker 2027 <span class="saveStatus" id="saveStatus" hidden>Saved</span></div>';
+  html+='<div class="feeGrid">';
+  MONTHS.forEach(function(m){
+    var val=(s.fees && s.fees[m[0]]) || "";
+    html+='<div class="feeCell"><span class="mLabel">'+m[1]+'</span>'+
+      '<select data-month="'+m[0]+'" class="v-'+val+'">'+
+      FEE_STATES.map(function(f){
+        return '<option value="'+f[0]+'"'+(f[0]===val?' selected':'')+'>'+f[1]+'</option>';
+      }).join("")+
+      '</select></div>';
+  });
+  html+='</div>';
+  html+='<div class="totalsRow">'+
+    '<div class="totalChip paid"><div class="t-label">Amount Paid</div><div class="t-val num">'+fmtCurrency(t.paid)+'</div></div>'+
+    '<div class="totalChip unpaid"><div class="t-label">Unpaid Amt</div><div class="t-val num">'+fmtCurrency(t.unpaid)+'</div></div>'+
+  '</div>';
+
+  html+='<div class="dangerZone"><button class="dangerBtn" id="deleteBtn" type="button">Delete Student</button>'+
+          '<div id="deleteConfirm" hidden></div></div>';
+
+  document.getElementById("profileBody").innerHTML=html;
+  bindProfileEvents(s.id);
+}
+function field(key,label,value,type){
+  return '<div class="field"><label for="p-'+key+'">'+label+'</label>'+
+    '<input id="p-'+key+'" data-field="'+key+'" type="'+type+'" value="'+esc(value||"")+'"></div>';
+}
+
+function bindProfileEvents(id){
+  var save=debounce(function(fieldName,value){
+    var patch={}; patch[fieldName]=value;
+    studentsApi.update(id,patch).then(function(){
+      var st=document.getElementById("saveStatus");
+      if(st){ st.hidden=false; clearTimeout(st._t); st._t=setTimeout(function(){ st.hidden=true; },1500); }
+      var fresh=students.find(function(x){return x.id===id;});
+      if(fresh) fresh[fieldName]=value;
+    }).catch(function(){ showToast(friendlyError()); });
+  },600);
+
+  document.getElementById("profileBody").querySelectorAll("[data-field]").forEach(function(el){
+    el.addEventListener("input", function(){
+      if(document.activeElement===el){ save(el.dataset.field, el.value); }
+    });
+  });
+
+  document.getElementById("profileBody").querySelectorAll("[data-month]").forEach(function(el){
+    el.addEventListener("change", function(){
+      var v=el.value;
+      el.className="v-"+v;
+      var patch={ fees:{} };
+      patch.fees[el.dataset.month]=v;
+      studentsApi.update(id,patch).then(function(){
+        showToast("Saved");
+        var fresh=students.find(function(x){return x.id===id;});
+        if(fresh){
+          fresh.fees=fresh.fees||{}; fresh.fees[el.dataset.month]=v;
+          var t=computeTotals(fresh.fees);
+          var paidEl=document.querySelector(".totalChip.paid .t-val");
+          var dueEl=document.querySelector(".totalChip.unpaid .t-val");
+          if(paidEl) paidEl.textContent=fmtCurrency(t.paid);
+          if(dueEl) dueEl.textContent=fmtCurrency(t.unpaid);
+        }
+      }).catch(function(){ showToast(friendlyError()); });
+    });
+  });
+
+  var avatarBtn=document.getElementById("avatarBtn");
+  if(avatarBtn){ avatarBtn.addEventListener("click", function(){ triggerPhotoUpload(id); }); }
+
+  var delBtn=document.getElementById("deleteBtn");
+  delBtn.addEventListener("click", function(){
+    var box=document.getElementById("deleteConfirm");
+    var s=students.find(function(x){return x.id===id;});
+    box.innerHTML='<p>Delete '+esc(s?s.name:"this student")+'? This can’t be undone.</p>'+
+      '<div class="row"><button class="btnGhost" id="cancelDel" type="button">Cancel</button>'+
+      '<button class="btnDanger" id="confirmDel" type="button">Delete</button></div>';
+    box.hidden=false;
+    document.getElementById("cancelDel").addEventListener("click", function(){ box.hidden=true; });
+    document.getElementById("confirmDel").addEventListener("click", function(){ confirmDelete(id); });
+  });
+}
+
+function triggerPhotoUpload(id){
+  var input=document.createElement("input");
+  input.type="file"; input.accept="image/*";
+  var myToken=++currentPhotoUploadId;
+  input.addEventListener("change", function(){
+    var file=input.files && input.files[0];
+    if(!file) return;
+    var statusEl=document.getElementById("photoStatus");
+    if(statusEl) statusEl.textContent="Saving photo…";
+    resizeImageFile(file, 480, 0.72).then(function(dataUrl){
+      return studentsApi.update(id, {photoDataUrl:dataUrl});
+    }).then(function(){
+      if(myToken!==currentPhotoUploadId) return;
+      var fresh=students.find(function(x){return x.id===id;});
+      return idbGet(id).then(function(rec){
+        if(fresh && rec) fresh.photoDataUrl=rec.photoDataUrl;
+        var btn=document.getElementById("avatarBtn");
+        if(btn && fresh){ btn.innerHTML=avatarHtml(fresh)+'<span class="editTag">Change</span>'; }
+        if(statusEl) statusEl.textContent="";
+        showToast("Photo updated");
+      });
+    }).catch(function(){
+      if(myToken!==currentPhotoUploadId) return;
+      if(statusEl) statusEl.textContent="Couldn't save that photo. Try a smaller image.";
+    });
+  });
+  input.click();
+}
+
+function confirmDelete(id){
+  studentsApi.remove(id).then(function(){
+    return refreshStudents();
+  }).then(function(){
+    location.hash="";
+    showToast("Student deleted");
+  }).catch(function(){ showToast(friendlyError()); });
+}
+
+/* ---------- add student ---------- */
+function openAddModal(){
+  document.getElementById("addErr").textContent="";
+  document.getElementById("addForm").reset();
+  document.getElementById("addModal").hidden=false;
+  document.getElementById("f-name").focus();
+}
+function closeAddModal(){ document.getElementById("addModal").hidden=true; }
+
+document.getElementById("openAddBtn").addEventListener("click", openAddModal);
+document.getElementById("cancelAddBtn").addEventListener("click", closeAddModal);
+document.getElementById("addModal").addEventListener("click", function(e){
+  if(e.target===document.getElementById("addModal")) closeAddModal();
+});
+document.getElementById("backBtn").addEventListener("click", function(){ location.hash=""; });
+document.getElementById("searchInput").addEventListener("input", renderRoster);
+document.getElementById("classFilter").addEventListener("change", renderRoster);
+
+document.getElementById("addForm").addEventListener("submit", function(e){
+  e.preventDefault();
+  var f=e.target;
+  var name=f.name.value.trim();
+  if(!name){ document.getElementById("addErr").textContent="Please enter a name."; return; }
+  var btn=document.getElementById("submitAddBtn");
+  btn.disabled=true;
+  var data={
+    name:name,
+    mobile:f.mobile.value.trim(),
+    className:f.className.value.trim(),
+    joining:f.joining.value||"",
+    father:f.father.value.trim(),
+    mother:f.mother.value.trim(),
+    notes:f.notes.value.trim(),
+    photoDataUrl:null,
+    fees:{},
+    createdAt:new Date().toISOString()
+  };
+  studentsApi.add(data).then(function(ref){
+    return refreshStudents().then(function(){
+      closeAddModal();
+      btn.disabled=false;
+      location.hash="st-"+ref.id;
+      showToast("Student added");
+    });
+  }).catch(function(e){
+    btn.disabled=false;
+    document.getElementById("addErr").textContent=friendlyError();
+  });
+});
+
+init();
+})();
+</script>
+</body>
+</html>

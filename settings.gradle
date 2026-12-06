@@ -1,0 +1,2 @@
+rootProject.name = "GurukulFeeTracker"
+include ':app'
