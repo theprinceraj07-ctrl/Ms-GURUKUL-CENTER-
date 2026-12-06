@@ -27,7 +27,7 @@ public class MainActivity extends AppCompatActivity {
 
     private WebView webView;
     private ValueCallback<Uri[]> pendingFileCallback;
-    private ActivityResultLauncher<String[]> pickImageLauncher;
+    private ActivityResultLauncher<String> pickImageLauncher;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -62,7 +62,7 @@ public class MainActivity extends AppCompatActivity {
                 }
                 pendingFileCallback = filePathCallback;
                 try {
-                    pickImageLauncher.launch(new String[]{"image/*"});
+                    pickImageLauncher.launch("image/*");
                 } catch (Exception e) {
                     pendingFileCallback = null;
                     return false;
