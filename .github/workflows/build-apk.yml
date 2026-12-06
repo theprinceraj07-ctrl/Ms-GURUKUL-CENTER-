@@ -8,6 +8,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Check out the project
         uses: actions/checkout@v4
@@ -32,3 +34,13 @@ jobs:
         with:
           name: gurukul-fee-tracker-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Publish the APK as a release asset
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="build-${{ github.run_number }}"
+          gh release create "$TAG" app/build/outputs/apk/debug/app-debug.apk \
+            --repo "${{ github.repository }}" \
+            --title "App build #${{ github.run_number }}" \
+            --notes "Automated build from commit ${{ github.sha }}"
