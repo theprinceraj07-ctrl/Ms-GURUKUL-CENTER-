@@ -50,6 +50,14 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .brand span{font-size:.78rem;opacity:.85;}
 .addBtn{background:var(--accent-ink);color:var(--accent);border:none;border-radius:10px;padding:9px 16px;font-weight:600;font-size:.92rem;cursor:pointer;white-space:nowrap;}
 .addBtn:hover{filter:brightness(.95);}
+.topActions{display:flex;gap:8px;align-items:center;flex:none;}
+.menuBtn{background:rgba(255,255,255,.18);color:var(--accent-ink);border:none;border-radius:10px;width:38px;height:40px;font-size:1.2rem;line-height:1;font-weight:700;cursor:pointer;}
+.menuBtn:hover{background:rgba(255,255,255,.28);}
+
+.backupRow{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 0;border-bottom:1px solid var(--border);}
+.backupRow:last-of-type{border-bottom:none;}
+.backupRow strong{font-size:.92rem;}
+.helpText{font-size:.78rem;color:var(--muted);margin-top:2px;}
 
 .app{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:20px;max-width:980px;margin:0 auto;}
 
@@ -154,7 +162,10 @@ input[type=file]{display:none;}
       <strong>M. S. Gurukul Centre</strong>
       <span>Teacher: Prince Kumar</span>
     </div>
-    <button class="addBtn" id="openAddBtn" type="button">+ Add Student</button>
+    <div class="topActions">
+      <button class="menuBtn" id="menuBtn" type="button" title="Backup &amp; Restore" aria-label="Backup and Restore">⋮</button>
+      <button class="addBtn" id="openAddBtn" type="button">+ Add Student</button>
+    </div>
   </div>
 </header>
 
@@ -197,6 +208,36 @@ input[type=file]{display:none;}
         <button type="submit" class="btnPrimary" id="submitAddBtn">Add Student</button>
       </div>
     </form>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="backupModal" hidden>
+  <div class="modal">
+    <h2>Backup &amp; Restore</h2>
+    <p class="helpText" style="margin-bottom:10px;">If the app is ever deleted by mistake, everything inside it is lost unless you've saved a backup first.</p>
+
+    <div class="backupRow">
+      <div>
+        <strong>Backup now</strong>
+        <div class="helpText">Saves every student (names, fees, photos) into one file you keep somewhere safe — Google Drive, email to yourself, WhatsApp, etc.</div>
+      </div>
+      <button class="btnPrimary" id="backupNowBtn" type="button">Backup Now</button>
+    </div>
+
+    <div class="backupRow">
+      <div>
+        <strong>Restore from a backup</strong>
+        <div class="helpText">Pick a backup file you saved earlier to bring those students back into the app.</div>
+      </div>
+      <button class="btnGhost" id="restoreBtn" type="button">Choose File</button>
+    </div>
+
+    <div id="restoreConfirm" style="margin-top:12px;" hidden></div>
+    <div class="formErr" id="backupMsg"></div>
+
+    <div class="row2">
+      <button type="button" class="btnGhost" id="closeBackupBtn">Close</button>
+    </div>
   </div>
 </div>
 
@@ -684,6 +725,94 @@ document.getElementById("addForm").addEventListener("submit", function(e){
     btn.disabled=false;
     document.getElementById("addErr").textContent=friendlyError();
   });
+});
+
+/* ---------- backup / restore ---------- */
+function openBackupModal(){
+  document.getElementById("backupMsg").textContent="";
+  document.getElementById("restoreConfirm").hidden=true;
+  document.getElementById("backupModal").hidden=false;
+}
+function closeBackupModal(){ document.getElementById("backupModal").hidden=true; }
+
+document.getElementById("menuBtn").addEventListener("click", openBackupModal);
+document.getElementById("closeBackupBtn").addEventListener("click", closeBackupModal);
+document.getElementById("backupModal").addEventListener("click", function(e){
+  if(e.target===document.getElementById("backupModal")) closeBackupModal();
+});
+
+document.getElementById("backupNowBtn").addEventListener("click", function(){
+  var msgEl=document.getElementById("backupMsg");
+  msgEl.textContent="Preparing backup…";
+  studentsApi.loadAll().then(function(list){
+    var payload={ app:"gurukul-fee-tracker", exportedAt:new Date().toISOString(), students:list };
+    var json=JSON.stringify(payload);
+    var filename="gurukul-backup-"+new Date().toISOString().slice(0,10)+".json";
+    if(window.Android && window.Android.shareBackup){
+      window.Android.shareBackup(json, filename);
+      msgEl.textContent="Choose where to save it, then come back here.";
+    } else {
+      try{
+        var blob=new Blob([json], {type:"application/json"});
+        var url=URL.createObjectURL(blob);
+        var a=document.createElement("a");
+        a.href=url; a.download=filename; document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function(){ URL.revokeObjectURL(url); }, 4000);
+        msgEl.textContent="Backup downloaded.";
+      }catch(e){
+        msgEl.textContent="Couldn't prepare the backup on this device.";
+      }
+    }
+  }).catch(function(){
+    msgEl.textContent="Couldn't read student data. Try again.";
+  });
+});
+
+document.getElementById("restoreBtn").addEventListener("click", function(){
+  var input=document.createElement("input");
+  input.type="file"; input.accept="application/json";
+  input.addEventListener("change", function(){
+    var file=input.files && input.files[0];
+    if(!file) return;
+    var msgEl=document.getElementById("backupMsg");
+    msgEl.textContent="Reading file…";
+    var reader=new FileReader();
+    reader.onerror=function(){ msgEl.textContent="Couldn't read that file."; };
+    reader.onload=function(){
+      var data;
+      try{ data=JSON.parse(reader.result); }
+      catch(e){ msgEl.textContent="That doesn't look like a backup file."; return; }
+      var list=data && Array.isArray(data.students) ? data.students : null;
+      if(!list){ msgEl.textContent="That doesn't look like a backup file."; return; }
+      msgEl.textContent="";
+      var count=list.length;
+      var box=document.getElementById("restoreConfirm");
+      box.innerHTML='<p style="margin:0 0 10px;font-size:.88rem;font-weight:600;">This file has '+count+' student'+(count===1?'':'s')+'. Add '+(count===1?'it':'them')+' to this app?</p>'+
+        '<div style="display:flex;gap:8px;"><button class="btnGhost" id="cancelRestore" type="button">Cancel</button>'+
+        '<button class="btnPrimary" id="confirmRestore" type="button">Restore</button></div>';
+      box.hidden=false;
+      document.getElementById("cancelRestore").addEventListener("click", function(){ box.hidden=true; });
+      document.getElementById("confirmRestore").addEventListener("click", function(){
+        box.hidden=true;
+        msgEl.textContent="Restoring…";
+        var chain=Promise.resolve();
+        list.forEach(function(rec){
+          if(!rec || !rec.id) return;
+          chain = chain.then(function(){ return idbPut(rec); });
+        });
+        chain.then(function(){
+          return refreshStudents();
+        }).then(function(){
+          msgEl.textContent="Restored "+count+" student"+(count===1?'':'s')+".";
+          showToast("Restore complete");
+        }).catch(function(){
+          msgEl.textContent="Something went wrong while restoring.";
+        });
+      });
+    };
+    reader.readAsText(file);
+  });
+  input.click();
 });
 
 init();
