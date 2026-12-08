@@ -29,18 +29,26 @@ jobs:
             gradle assembleDebug --no-daemon
           fi
 
-      - name: Upload the APK
+      - name: Upload the Fee Tracker APK
         uses: actions/upload-artifact@v4
         with:
           name: gurukul-fee-tracker-apk
           path: app/build/outputs/apk/debug/app-debug.apk
 
-      - name: Publish the APK as a release asset
+      - name: Upload the Classes Online APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ms-classes-online-apk
+          path: classesonline/build/outputs/apk/debug/classesonline-debug.apk
+
+      - name: Publish both APKs as release assets
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="build-${{ github.run_number }}"
-          gh release create "$TAG" app/build/outputs/apk/debug/app-debug.apk \
+          gh release create "$TAG" \
+            app/build/outputs/apk/debug/app-debug.apk \
+            classesonline/build/outputs/apk/debug/classesonline-debug.apk \
             --repo "${{ github.repository }}" \
             --title "App build #${{ github.run_number }}" \
             --notes "Automated build from commit ${{ github.sha }}"
